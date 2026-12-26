@@ -5,7 +5,8 @@ import { applyComicInfo } from '../lib/comicinfo';
 import { saveCover } from '../lib/covers';
 import { findBook, label, loaded, pref, prefs, reading, series, seriesMeta } from '../lib/library';
 import { useStore } from '../lib/store';
-import { Back, Double, Full, Single } from './icons';
+import { Cover } from './Cover';
+import { Back, Double, Full, Play, Single, ToLeft, ToRight } from './icons';
 import { back, go } from './router';
 
 interface Page { url?: string; w: number; h: number; err?: string }
@@ -64,6 +65,8 @@ export function Reader({ id }: { id: string }) {
   const [at, setAt] = useState(() => { const p = reading.store.get()[id]; return p && !p.done ? p.page : 0; });
   const [ui, setUi] = useState(false);
   const [end, setEnd] = useState(false);
+  const [slide, setSlide] = useState<number | null>(null);
+  const [help, setHelp] = useState(() => !localStorage.getItem('aideVue'));
   const [land, setLand] = useState(innerWidth > innerHeight);
   const { pages, retry } = usePages(book, at, id);
 
@@ -148,10 +151,10 @@ export function Reader({ id }: { id: string }) {
   }, []);
 
   if (ready && !found) return <main class="reader"><Message text="Ce livre n’est plus dans la bibliothèque." action="Retour" run={() => back()} /></main>;
-  if (error) return <main class="reader"><Message text={error} action="Réessayer" run={() => setAttempt(attempt + 1)} /><button class="leave" aria-label="Fermer" onClick={() => back()}><Back /></button></main>;
+  if (error) return <main class="reader"><Message text={error} action="Réessayer" run={() => setAttempt(attempt + 1)} /><button class="icon round leave" aria-label="Fermer" onClick={() => back()}><Back /></button></main>;
   if (!book || !found) return (
     <main class="reader"><div class="message"><p>{ratio ? `Téléchargement… ${Math.round(ratio * 100)} %` : 'Ouverture…'}</p>{ratio > 0 && <progress value={ratio} />}</div>
-      <button class="leave" aria-label="Fermer" onClick={() => back()}><Back /></button></main>
+      <button class="icon round leave" aria-label="Fermer" onClick={() => back()}><Back /></button></main>
   );
 
   const draw = (s: number[]) => (
@@ -171,31 +174,42 @@ export function Reader({ id }: { id: string }) {
     <main class="reader">
       <Stage at={at} rtl={rtl} before={before && draw(before)} current={draw(cur)} after={after && draw(after)}
         beforeKey={before?.[0]} afterKey={after?.[0]} onForward={forward} onBackward={backward} onMenu={() => setUi(!ui)} />
+      {!ui && !end && <div class="thread" dir={rtl ? 'rtl' : 'ltr'} aria-hidden="true"><i style={{ width: `${((last + 1) / count) * 100}%` }} /></div>}
       {ui && (
         <>
           <header class="bar over">
-            <button aria-label="Fermer" onClick={() => back()}><Back /></button>
+            <button class="icon" aria-label="Fermer" onClick={() => back()}><Back /></button>
             <h1>{found.book.series}<small>{found.book.number != null || found.book.title ? label(found.book) : ''}</small></h1>
-            <button aria-label="Plein écran" onClick={full}><Full /></button>
+            <button class="icon" aria-label="Plein écran" onClick={full}><Full /></button>
           </header>
           <footer class="controls">
-            <div class="slide">
-              <output>{cur.map((i) => i + 1).join('-')} / {count}</output>
-              <input type="range" aria-label="Page" min={0} max={count - 1} value={at} dir={rtl ? 'rtl' : 'ltr'} onChange={(e) => { setEnd(false); setAt(Number(e.currentTarget.value)); }} />
-            </div>
+            <output class={slide != null ? 'big' : ''}>{slide != null ? `Page ${slide + 1}` : `${cur.length > 1 ? 'Pages' : 'Page'} ${cur.map((i) => i + 1).join(' et ')} sur ${count}`}</output>
+            <input type="range" aria-label="Page" min={0} max={count - 1} value={slide ?? at} dir={rtl ? 'rtl' : 'ltr'} style={{ '--p': `${((slide ?? at) / Math.max(1, count - 1)) * 100}%`, '--to': rtl ? 'left' : 'right' }}
+              onInput={(e) => setSlide(Number(e.currentTarget.value))} onChange={(e) => { setSlide(null); setEnd(false); setAt(Number(e.currentTarget.value)); }} />
             <div class="buttons">
-              <button onClick={toggleRtl}>{rtl ? 'Droite à gauche' : 'Gauche à droite'}</button>
-              <button aria-pressed={pref('double', true)} onClick={() => prefs.put('double', { value: !pref('double', true) })}>{pref('double', true) ? <Double /> : <Single />}{pref('double', true) ? 'Double page en paysage' : 'Page simple'}</button>
+              <button onClick={toggleRtl}>{rtl ? <ToLeft /> : <ToRight />}{rtl ? 'Sens manga' : 'Sens BD'}</button>
+              <button aria-pressed={pref('double', true)} onClick={() => prefs.put('double', { value: !pref('double', true) })}>{pref('double', true) ? <Double /> : <Single />}{pref('double', true) ? 'Double page' : 'Page simple'}</button>
             </div>
+            {pref('double', true) && !land && <p class="small">La double page s’affiche en tournant l’appareil.</p>}
           </footer>
         </>
       )}
+      {help && (
+        <button class="help" onClick={() => { localStorage.setItem('aideVue', '1'); setHelp(false); }}>
+          <span><ToLeft />{rtl ? 'Suivante' : 'Précédente'}</span>
+          <span><i class="dot" />Toucher : menu<em>Deux fois ou pincer : zoom</em></span>
+          <span><ToRight />{rtl ? 'Précédente' : 'Suivante'}</span>
+          <b class="primary">C’est compris</b>
+        </button>
+      )}
       {end && (
         <div class="end">
-          <p>Fin de « {label(found.book)} »</p>
-          {nextBook && <button class="primary" onClick={() => go(`/lire/${nextBook.id}`, true)}>Lire la suite : {label(nextBook)}</button>}
-          <button onClick={() => back()}>Quitter la lecture</button>
-          <button onClick={() => setEnd(false)}>Revenir à la dernière page</button>
+          <div class="end-in">
+            {nextBook ? <><div class="end-cover"><Cover book={nextBook} /></div><h2>{label(nextBook)}</h2><button class="primary" onClick={() => go(`/lire/${nextBook.id}`, true)}><Play />Lire la suite</button></>
+              : <><h2>Vous avez terminé {found.series.books.length > 1 ? 'la série' : 'ce livre'}</h2><p>{found.book.series}</p></>}
+            <button onClick={() => back()}>Quitter la lecture</button>
+            <button class="link" onClick={() => setEnd(false)}>Revenir à la dernière page</button>
+          </div>
         </div>
       )}
     </main>

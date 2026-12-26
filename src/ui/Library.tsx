@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { files, findBook, KINDS, pref, prefs, reading, refresh, scanning, series, started, type BookItem, type Kind, type Series } from '../lib/library';
+import { files, KINDS, pref, prefs, reading, scanning, series, started, type Kind, type Series } from '../lib/library';
 import { keyOf } from '../lib/parse';
 import { useStore } from '../lib/store';
-import { notice } from './App';
 import { Cover } from './Cover';
-import { Gear, Refresh, Search } from './icons';
+import { Empty, Skeletons } from './HomePage';
+import { Close, Search } from './icons';
+import { RefreshButton } from './RefreshButton';
 import { go } from './router';
 
 // Conservés entre deux passages sur la bibliothèque.
 const kept = { q: '', scroll: 0 };
+const STATES = { '': 'Tous', nonlu: 'Non lus', encours: 'En cours', lu: 'Lus' };
 
 export function Library() {
   const all = useStore(series);
@@ -18,7 +20,9 @@ export function Library() {
   const scan = useStore(scanning);
   useStore(prefs.store);
   const [q, setQ] = useState(kept.q);
-  const kind = pref<Kind | ''>('ui.kind', '');
+  const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => all.some((s) => s.kind === k));
+  const wanted = pref<Kind | ''>('ui.kind', '');
+  const kind = kinds.includes(wanted as Kind) ? wanted : '';
   const state = pref<string>('ui.state', '');
   const sort = pref<string>('ui.sort', 'nom');
   kept.q = q;
@@ -48,64 +52,45 @@ export function Library() {
     }
     return r;
   }, [all, q, kind, state, sort, prog]);
-
-  const current = useMemo(() => Object.entries(prog).filter(([, p]) => !p.done).sort((a, b) => b[1].t - a[1].t)
-    .map(([id]) => findBook(id)?.book).filter((b): b is BookItem => !!b).slice(0, 12), [prog, all]);
-  const kinds = [...new Set(all.map((s) => s.kind))];
   const setPref = (k: string, v: string) => prefs.put(k, { value: v });
+  const reset = () => { setQ(''); setPref('ui.kind', ''); setPref('ui.state', ''); };
 
   return (
     <>
-      <header class="bar">
-        <label class="search"><Search /><input type="search" placeholder="Titre, auteur, genre" value={q} onInput={(e) => setQ(e.currentTarget.value)} /></label>
-        <button aria-label="Actualiser" class={scan != null ? 'spin' : ''} onClick={() => refresh().catch((e) => notice.set(e.message))}><Refresh /></button>
-        <button aria-label="Réglages" onClick={() => go('/reglages')}><Gear /></button>
+      <header class="top library-top">
+        <h1>Bibliothèque</h1><RefreshButton />
+        <label class="search"><Search /><input type="text" inputMode="search" enterKeyHint="search" aria-label="Rechercher" placeholder="Titre, auteur ou genre" value={q} onInput={(e) => { setQ(e.currentTarget.value); }} />
+          {q && <button class="icon" aria-label="Effacer" onClick={() => setQ('')}><Close /></button>}</label>
       </header>
       <main class="library">
-        {scan != null && !list && <p class="wait">Recherche des livres… {scan > 0 && `${scan} trouvés`}</p>}
-        {!q && current.length > 0 && (
-          <section>
-            <h2>Reprendre</h2>
-            <div class="row">
-              {current.map((b) => {
-                const p = prog[b.id];
-                return (
-                  <button class="card" key={b.id} onClick={() => go(`/lire/${b.id}`)}>
-                    <Cover book={b} progress={(p.page + 1) / p.total} />
-                    <b>{b.series}</b><small>{b.number != null ? `N° ${b.number}, ` : ''}page {p.page + 1} sur {p.total}</small>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+        {kinds.length > 1 && (
+          <div class="chips" role="group" aria-label="Type">
+            {(['', ...kinds] as const).map((k) => <button key={k} aria-pressed={kind === k} onClick={() => setPref('ui.kind', k)}>{k ? KINDS[k] : 'Tout'}</button>)}
+          </div>
         )}
         {all.length > 0 && (
-          <div class="filters">
-            {kinds.length > 1 && <select aria-label="Type" value={kind} onChange={(e) => setPref('ui.kind', e.currentTarget.value)}>
-              <option value="">Types</option>{(Object.keys(KINDS) as Kind[]).filter((k) => kinds.includes(k) || k === kind).map((k) => <option value={k}>{KINDS[k]}</option>)}
-            </select>}
-            <select aria-label="État de lecture" value={state} onChange={(e) => setPref('ui.state', e.currentTarget.value)}>
-              <option value="">Tout</option><option value="nonlu">Non lus</option><option value="encours">En cours</option><option value="lu">Lus</option>
-            </select>
-            <select aria-label="Tri" value={sort} onChange={(e) => setPref('ui.sort', e.currentTarget.value)}>
-              <option value="nom">Titre</option><option value="ajout">Récents</option>
-            </select>
+          <div class="tools">
+            <span>{shown.length} {shown.length > 1 ? 'titres' : 'titre'}</span>
+            <select aria-label="État de lecture" value={state} onChange={(e) => setPref('ui.state', e.currentTarget.value)}>{Object.entries(STATES).map(([k, v]) => <option value={k}>{v}</option>)}</select>
+            <select aria-label="Tri" value={sort} onChange={(e) => setPref('ui.sort', e.currentTarget.value)}><option value="nom">De A à Z</option><option value="ajout">Récents</option></select>
           </div>
         )}
         <div class="grid">
+          {!list && <Skeletons n={12} />}
           {shown.map((s) => {
             const done = doneOf(s);
-            const first = s.books[0];
+            const n = s.books.length;
+            const only = n === 1 ? prog[s.books[0].id] : undefined;
             return (
               <button class="card" key={s.key} onClick={() => go(`/serie/${encodeURIComponent(s.key)}`)}>
-                <Cover book={first} badge={s.books.length > 1 ? String(s.books.length) : undefined} progress={done / s.books.length} />
-                <b>{s.name}</b><small>{s.meta.authors?.[0] ?? KINDS[s.kind]}</small>
+                <Cover book={s.books[0]} badge={n > 1 && done < n ? String(n - done) : undefined} done={done === n} progress={done === n ? 0 : only ? (only.page + 1) / only.total : done / n} />
+                <b>{s.name}</b><small>{s.meta.authors?.[0] ?? (n > 1 ? `${n} tomes` : KINDS[s.kind])}</small>
               </button>
             );
           })}
         </div>
-        {list?.length === 0 && scan == null && <p class="wait">Aucun fichier CBZ, CBR ou PDF dans ce dossier. <button class="link" onClick={() => go('/dossier')}>Choisir un autre dossier</button></p>}
-        {all.length > 0 && !shown.length && <p class="wait">Rien ne correspond à cette recherche.</p>}
+        {list?.length === 0 && scan == null && <Empty />}
+        {all.length > 0 && !shown.length && <div class="empty"><h2>Aucun titre ne correspond</h2><p>Essayez un autre mot ou retirez les filtres.</p><button class="primary" onClick={reset}>Tout afficher</button></div>}
       </main>
     </>
   );

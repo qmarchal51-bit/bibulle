@@ -5,8 +5,9 @@ import { files, pref, prefs, syncAll } from '../lib/library';
 import { autoFill, autoState } from '../lib/metadata';
 import { useStore } from '../lib/store';
 import { syncState } from '../lib/sync';
-import { Back } from './icons';
-import { back, go } from './router';
+import { setTheme, theme } from '../lib/theme';
+import { go } from './router';
+import { toast } from './toast';
 
 function Key({ k, name, help }: { k: string; name: string; help: any }) {
   const [v, set] = useState(pref(k, ''));
@@ -22,6 +23,7 @@ function Key({ k, name, help }: { k: string; name: string; help: any }) {
 
 export function Settings() {
   useStore(prefs.store);
+  const look = useStore(theme);
   const st = useStore(syncState);
   const auto = useStore(autoState);
   const n = useStore(files)?.length ?? 0;
@@ -29,8 +31,14 @@ export function Settings() {
   const [err, setErr] = useState('');
   return (
     <>
-      <header class="bar"><button aria-label="Retour" onClick={() => back()}><Back /></button><h1>Réglages</h1></header>
+      <header class="top"><h1>Réglages</h1></header>
       <main class="settings">
+        <section>
+          <h2>Apparence</h2>
+          <div class="segment" role="group" aria-label="Thème">
+            {([['auto', 'Automatique'], ['clair', 'Clair'], ['sombre', 'Sombre']] as const).map(([k, v]) => <button key={k} aria-pressed={look === k} onClick={() => setTheme(k)}>{v}</button>)}
+          </div>
+        </section>
         <section>
           <h2>Bibliothèque</h2>
           <p>Dossier « {pref<Folder | null>('folder', null)?.name} », {n} livres.</p>
@@ -49,6 +57,7 @@ export function Settings() {
           <Key k="comicVineKey" name="Clé ComicVine (comics)" help={<>Gratuite sur <a href="https://comicvine.gamespot.com/api/" target="_blank" rel="noreferrer">comicvine.gamespot.com/api</a>.</>} />
           <Key k="googleBooksKey" name="Clé Google Books" help={`Facultative, utile si Google Books répond « Trop de requêtes ». À limiter à l’API Books et au site ${redirectUri()}.`} />
         </section>
+        <section><h2>Aide</h2><button onClick={() => { localStorage.removeItem('aideVue'); toast('L’aide aux gestes s’affichera au prochain livre'); }}>Revoir les gestes de lecture</button></section>
         <section><h2>Compte</h2><button onClick={() => { logout(); go('/', true); }}>Se déconnecter</button></section>
       </main>
     </>

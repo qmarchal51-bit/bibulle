@@ -32,5 +32,6 @@ cbz('Kitsune v01 (Digital).cbz', 'Kitsune', 8, .02, '<ComicInfo><Series>Kitsune 
 cbr('Captain Orbit 001 (2015).cbr', 'Captain Orbit', 6, .78)
 cbr('Captain Orbit 002.cbr', 'Captain Orbit 2', 6, .85, '-s')
 os.rename(f'{out}/le phare tome 3.cbz', f'{out}/le phare tome 3.cbr')  # ZIP mal nommé
+for i, t in enumerate(['Rouge Désert', 'Sable Noir', 'Tempête', 'Vertige', 'Zénith']): cbz(f'{t}.cbz', t, 3, (i*.21) % 1)
 ims = [page('Carnets', i, .3) for i in range(4)]; ims[0].save(f'{out}/Carnets de voyage.pdf', save_all=True, append_images=ims[1:])
 open(f'{out}/Abîmé 01.cbz', 'wb').write(b'PK\x03\x04' + os.urandom(5000))

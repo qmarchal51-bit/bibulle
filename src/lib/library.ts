@@ -48,13 +48,15 @@ export function group(list: BookFile[], bm: Doc<BookMeta>, sm: Doc<SeriesMeta>):
   for (const s of map.values()) {
     s.books.sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || naturally(a.name, b.name));
     s.name = s.books[0].series;
+    // Même orthographe partout, quel que soit le nom du fichier.
+    for (const b of s.books) b.series = s.name;
     s.kind = s.meta.kind ?? (s.books.every((b) => /\.pdf$/i.test(b.name)) ? 'livre' : 'bd');
   }
   return [...map.values()].sort((a, b) => naturally(a.name, b.name));
 }
 
 export const label = (b: BookItem) =>
-  b.number != null ? `${b.number}${b.title ? `. ${b.title}` : ''}` : b.title || b.series;
+  b.number != null ? (b.title ? `${b.number}. ${b.title}` : `Tome ${b.number}`) : b.title || b.series;
 
 let pendingGroup = false;
 function regroup() {
@@ -104,3 +106,18 @@ export const findBook = (id: string): { book: BookItem; series: Series } | null 
 
 /** Progressions réelles : un total nul signifie « remis à non lu ». */
 export const started = (d: Doc<Reading>): Doc<Reading> => Object.fromEntries(Object.entries(d).filter(([, p]) => p.total > 0));
+
+/** Pour l'accueil : livres en cours, suites à lire et derniers ajouts. */
+export function shelves(all: Series[], prog: Doc<Reading>) {
+  const books = new Map(all.flatMap((s) => s.books.map((b) => [b.id, b] as const)));
+  const current = Object.entries(prog).filter(([id, p]) => !p.done && books.has(id)).sort((a, b) => b[1].t - a[1].t).map(([id]) => books.get(id)!);
+  const next: { b: BookItem; t: number }[] = [];
+  for (const s of all) {
+    if (s.books.some((b) => prog[b.id] && !prog[b.id].done)) continue;
+    const last = s.books.findLastIndex((b) => prog[b.id]?.done);
+    const b = last >= 0 && s.books.slice(last + 1).find((x) => !prog[x.id]);
+    if (b) next.push({ b, t: Math.max(...s.books.map((x) => prog[x.id]?.t ?? 0)) });
+  }
+  const recent = [...books.values()].filter((b) => !prog[b.id]).sort((a, b) => (a.added < b.added ? 1 : -1));
+  return { current: current.slice(0, 13), next: next.sort((a, b) => b.t - a.t).slice(0, 12).map((x) => x.b), recent: recent.slice(0, 16) };
+}

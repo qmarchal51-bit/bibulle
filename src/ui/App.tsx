@@ -5,14 +5,15 @@ import { bookMeta, files, flushAll, loaded, pref, prefs, refresh, series, start,
 import { autoFill } from '../lib/metadata';
 import { useStore } from '../lib/store';
 import { FolderPicker } from './FolderPicker';
+import { HomePage } from './HomePage';
 import { Library } from './Library';
+import { Nav } from './Nav';
 import { Reader } from './Reader';
 import { route } from './router';
 import { SeriesPage } from './SeriesPage';
 import { Settings } from './Settings';
 import { Connect, Setup } from './Setup';
-
-export const notice = { set: (_: string) => {} };
+import { toast, Toasts } from './toast';
 
 export function App() {
   const id = useStore(clientId);
@@ -24,8 +25,6 @@ export function App() {
   useStore(prefs.store);
   useStore(bookMeta.store);
   const [synced, setSynced] = useState(false);
-  const [problem, setProblem] = useState('');
-  notice.set = setProblem;
 
   useEffect(() => {
     void start();
@@ -41,12 +40,12 @@ export function App() {
   useEffect(() => {
     if (!ready || !tok) return;
     if (!known()) rememberAccount().catch(() => {});
-    syncAll().catch((e) => setProblem(e.message)).finally(() => setSynced(true));
+    syncAll().catch((e) => toast(e.message)).finally(() => setSynced(true));
   }, [ready, !!tok]);
 
   useEffect(() => {
     if (!ready || !tok || !synced || !folder) return;
-    refresh().catch((e) => setProblem(e.message));
+    refresh().catch((e) => toast(e.message));
   }, [ready, !!tok, synced, folder?.id]);
 
   // Attendre un peu : les couvertures et la lecture passent avant la recherche d'informations.
@@ -66,13 +65,15 @@ export function App() {
   const param = decodeURIComponent(arg ?? '');
   return (
     <>
-      {!tok && <button class="banner" onClick={() => login()}>Session Google expirée. Toucher pour se reconnecter.</button>}
-      {tok && problem && <button class="banner" onClick={() => setProblem('')}>{problem}</button>}
+      {!tok && <button class="banner" onClick={() => login()}>Session Google expirée. <b>Se reconnecter</b></button>}
       {page === 'lire' ? <Reader key={param} id={param} />
-        : page === 'serie' ? <SeriesPage id={param} />
-        : page === 'reglages' ? <Settings />
+        : page === 'serie' ? <SeriesPage key={param} id={param} />
         : page === 'dossier' ? <FolderPicker />
-        : <Library />}
+        : page === 'reglages' ? <Settings />
+        : page === 'bibliotheque' ? <Library />
+        : <HomePage />}
+      {['', 'bibliotheque', 'reglages'].includes(page) && <Nav page={page} />}
+      <Toasts />
     </>
   );
 }

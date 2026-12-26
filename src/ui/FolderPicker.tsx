@@ -19,13 +19,13 @@ export function FolderPicker() {
   return (
     <>
       <header class="bar">
-        {(trail.length > 1 || existing) && <button aria-label="Retour" onClick={() => (trail.length > 1 ? setTrail(trail.slice(0, -1)) : go('/reglages', true))}><Back /></button>}
+        {(trail.length > 1 || existing) && <button class="icon" aria-label="Retour" onClick={() => (trail.length > 1 ? setTrail(trail.slice(0, -1)) : go('/reglages', true))}><Back /></button>}
         <h1>{here.name}</h1>
       </header>
       <main class="picker">
         <p>Ouvrez le dossier qui contient vos livres, puis choisissez-le. Ses sous-dossiers sont inclus.</p>
         {err && <p class="error" role="alert">{err}</p>}
-        {!list && !err && <p class="hint">Chargement…</p>}
+        {!list && !err && <ul>{[1, 2, 3, 4].map((i) => <li key={i} class="shimmer line" />)}</ul>}
         {list?.length === 0 && <p class="hint">Pas de sous-dossier ici.</p>}
         <ul>{list?.map((f) => <li key={f.id}><button onClick={() => setTrail([...trail, f])}><FolderIcon />{f.name}</button></li>)}</ul>
       </main>

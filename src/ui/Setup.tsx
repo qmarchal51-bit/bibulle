@@ -39,7 +39,7 @@ export function Setup() {
 export function Connect({ error }: { error: string }) {
   return (
     <main class="setup center">
-      <img src="./icon.svg" alt="" width="96" />
+      <img src="./icon.svg" alt="" width="112" />
       <h1>Bibulle</h1>
       <p>Vos BD, mangas, comics et PDF, directement depuis Google Drive.</p>
       {error && <p class="error" role="alert">{error}</p>}

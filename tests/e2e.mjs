@@ -51,7 +51,7 @@ async function mock(ctx, origin) {
     if (query.includes("'lib'")) return send({ files: [folder('sub', 'Suite'), ...books.slice(0, 4).map(file)] });
     return send({ files: books.slice(4).map(file) });
   });
-  const file = (b, i) => ({ id: b.id, name: b.name, size: String(b.data.length), mimeType: 'x', createdTime: `2026-01-0${i + 1}` });
+  const file = (b, i) => ({ id: b.id, name: b.name, size: String(b.data.length), mimeType: 'x', createdTime: `2026-01-${10 + i}` });
 }
 
 const server = await preview({ preview: { port: 4599 } });
@@ -74,6 +74,7 @@ const expectShown = async (p, want) => {
   for (let i = 0; i < 60; i++) { if (JSON.stringify(await shown(p)) === JSON.stringify(want)) return; await p.waitForTimeout(100); }
   assert.deepEqual(await shown(p), want);
 };
+const toLibrary = (p) => p.locator('.nav').getByRole('button', { name: 'Bibliothèque' }).click();
 const card = (p, t) => p.locator('.grid .card', { hasText: t }).first();
 
 try {
@@ -84,18 +85,21 @@ try {
   await phone.getByRole('button', { name: 'Se connecter' }).click();
   await phone.getByRole('button', { name: 'Livres' }).click();
   await phone.getByRole('button', { name: /Choisir/ }).click();
+  await phone.locator('.resume').waitFor(); await phone.waitForFunction(() => document.querySelectorAll('.home .cover img').length >= 4);
+  await shot(phone, '2a-accueil-vide'); await toLibrary(phone);
   await card(phone, 'Kitsune no Mori').waitFor();
-  await phone.waitForFunction(() => document.querySelectorAll('.grid .cover img').length >= 4);
+  await phone.waitForFunction(() => document.querySelectorAll('.grid .cover img').length >= 9);
   assert(!phone.url().includes('access_token'));
   step('connexion, choix du dossier, couvertures et ComicInfo');
-  assert.equal(await phone.locator('.grid .card').count(), 5);
+  assert.equal(await phone.locator('.grid .card').count(), 10);
   assert.equal(await card(phone, 'Phare').locator('.badge').textContent(), '3');
   step('séries regroupées malgré les noms en vrac');
   await shot(phone, '2-bibliotheque');
 
-  await card(phone, 'Phare').click();
+  await card(phone, 'Phare').click(); await phone.waitForTimeout(400); await shot(phone, '2c-serie');
   await phone.getByRole('button', { name: /^Lire/ }).click();
   await expectShown(phone, ['Page 1']);
+  await phone.waitForTimeout(300); await shot(phone, '2b-aide'); await phone.locator('.help').click();
   for (const n of [2, 3]) { await phone.touchscreen.tap(390, 400); await expectShown(phone, [`Page ${n}`]); await phone.waitForTimeout(50); }
   await phone.touchscreen.tap(20, 400); await expectShown(phone, ['Page 2']);
   await phone.touchscreen.tap(206, 400);
@@ -115,10 +119,11 @@ try {
   await tab.getByLabel('ID client').fill('123-abc.apps.googleusercontent.com');
   await tab.getByRole('button', { name: 'Continuer' }).click();
   await tab.getByRole('button', { name: 'Se connecter' }).click();
-  await tab.locator('.row .card').first().waitFor();
-  await tab.waitForFunction(() => document.querySelectorAll('.grid .cover img').length >= 4);
+  await tab.getByRole('button', { name: 'Reprendre' }).waitFor(); await tab.locator('.nav').waitFor();
+  await tab.waitForFunction(() => document.querySelectorAll('.home .cover img').length >= 4);
+  await tab.evaluate(() => localStorage.setItem('aideVue', '1')); await tab.waitForTimeout(300);
   await shot(tab, '4-tablette');
-  await tab.locator('.row .card').first().click();
+  await tab.getByRole('button', { name: 'Reprendre' }).click();
   await expectShown(tab, ['Page 2', 'Page 3']);
   step('reprise sur un second appareil, en double page');
   await tab.keyboard.press('ArrowRight'); await expectShown(tab, ['Page 4', 'Page 5']);
@@ -128,7 +133,7 @@ try {
   await tab.keyboard.press('ArrowLeft'); await expectShown(tab, ['Page 6']);
   await tab.keyboard.press('ArrowLeft'); await expectShown(tab, ['Page 4', 'Page 5']);
   step('planche double affichée seule');
-  await tab.keyboard.press('Escape');
+  await tab.keyboard.press('Escape'); await toLibrary(tab);
 
   await card(tab, 'Kitsune').click(); await tab.getByRole('button', { name: /^Lire/ }).click(); await expectShown(tab, ['Page 1']);
   await tab.touchscreen.tap(30, 400); await expectShown(tab, ['Page 2', 'Page 3']);
@@ -142,11 +147,15 @@ try {
     await tab.keyboard.press('ArrowRight'); await expectShown(tab, ['Page 2', 'Page 3']);
     await tab.keyboard.press('ArrowRight'); await expectShown(tab, ['Page 4', 'Page 5']); await tab.keyboard.press('ArrowRight'); await expectShown(tab, ['Page 6']);
     await tab.keyboard.press('ArrowRight'); await tab.locator('.end').waitFor();
+    await tab.waitForTimeout(300); if (i === 0) await shot(tab, '5b-fin');
     if (i === 0) await tab.getByRole('button', { name: 'Quitter' }).click();
     else await tab.keyboard.press('Escape');
     await tab.locator('.hero').waitFor();
   }
-  await tab.waitForFunction(() => document.querySelectorAll('.grid .card svg').length === 2);
+  await tab.waitForFunction(() => document.querySelectorAll('.grid .done').length === 2);
+  await tab.getByLabel('Actions pour Tome 1').click(); await tab.waitForTimeout(300); await shot(tab, '5c-actions');
+  await tab.getByRole('button', { name: 'Marquer non lu' }).last().click(); await tab.waitForFunction(() => document.querySelectorAll('.grid .done').length === 1);
+  await tab.getByRole('button', { name: 'Annuler' }).click(); await tab.waitForFunction(() => document.querySelectorAll('.grid .done').length === 2); step('actions par livre et annulation');
   step('CBR normal et solide, fin de livre, état « lu »');
   await tab.getByLabel('Retour').click();
 
@@ -165,13 +174,15 @@ try {
   await tab.getByRole('button', { name: 'Enregistrer' }).click();
   await tab.locator('h1', { hasText: 'Le Grand Phare' }).waitFor();
   assert.equal(await tab.locator('.grid .card').count(), 3);
-  assert((await tab.locator('.meta').textContent()).includes('J. Morvan')); step('renommage de série');
+  assert((await tab.locator('.authors').textContent()).includes('J. Morvan')); step('renommage de série');
 
   await tab.waitForTimeout(8500);
   const n = stats.logins.length; expired = true;
-  await tab.goto(url); await tab.getByText('Session Google expirée').waitFor();
+  await tab.goto('about:blank'); await tab.goto(url); await tab.getByText('Session Google expirée').waitFor();
   await tab.evaluate(() => localStorage.removeItem('token')); await tab.reload();
-  await card(tab, 'Le Grand Phare').waitFor(); await tab.waitForTimeout(500);
+  await tab.locator('.home .resume').waitFor(); await tab.waitForTimeout(500);
+  await tab.locator('.nav').getByRole('button', { name: 'Réglages' }).click(); await tab.getByRole('button', { name: 'Sombre' }).click(); assert.equal(await tab.evaluate(() => document.documentElement.dataset.theme), 'sombre'); await tab.waitForTimeout(300); await shot(tab, '7-reglages');
+  await toLibrary(tab); await tab.waitForTimeout(500); await shot(tab, '8-bibliotheque-sombre');
   assert.equal(stats.logins.length, n + 1); assert.equal(stats.logins.at(-1).prompt, 'none');
   assert.equal(await tab.locator('.banner').count(), 0); step('session expirée puis renouvelée en silence');
 

@@ -1,60 +1,73 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { bookMeta, KINDS, label, reading, series, seriesMeta, started, type BookItem, type Kind, type Series } from '../lib/library';
 import { search, toMeta, type Candidate } from '../lib/metadata';
 import { keyOf } from '../lib/parse';
 import { useStore } from '../lib/store';
-import { Cover } from './Cover';
-import { Back, Check } from './icons';
+import { BookSheet, mark } from './BookSheet';
+import { Backdrop, Cover } from './Cover';
+import { hold } from './HomePage';
+import { Back, Check, Info, More, Pencil, Play } from './icons';
 import { back, go } from './router';
+import { Sheet } from './Sheet';
+import { toast } from './toast';
 
 export function SeriesPage({ id }: { id: string }) {
   const s = useStore(series).find((x) => x.key === id);
   const prog = started(useStore(reading.store));
   const [edit, setEdit] = useState<'' | 'infos' | 'classement'>('');
-  if (!s) return <><header class="bar"><button aria-label="Retour" onClick={() => back()}><Back /></button><h1>Série introuvable</h1></header></>;
+  const [menu, setMenu] = useState<BookItem | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => scrollTo(0, 0), []);
+  if (!s) return <><header class="bar"><button class="icon" aria-label="Retour" onClick={() => back('/bibliotheque')}><Back /></button><h1>Série introuvable</h1></header></>;
   const m = s.meta;
   const next = s.books.find((b) => prog[b.id] && !prog[b.id].done) ?? s.books.find((b) => !prog[b.id]?.done) ?? s.books[0];
-  const mark = (b: BookItem, done: boolean) => {
-    const p = prog[b.id];
-    reading.put(b.id, { page: done ? (p?.total ?? 1) - 1 : 0, total: done ? p?.total ?? 1 : 0, done });
-  };
-  const allDone = s.books.every((b) => prog[b.id]?.done);
+  const done = s.books.filter((b) => prog[b.id]?.done).length;
+  const n = s.books.length;
+  const resume = prog[next.id] && !prog[next.id].done;
   return (
     <>
-      <header class="bar"><button aria-label="Retour" onClick={() => back()}><Back /></button><h1>{s.name}</h1></header>
       <main class="series">
         <div class="hero">
+          <Backdrop book={s.books[0]} />
+          <button class="icon round" aria-label="Retour" onClick={() => back('/bibliotheque')}><Back /></button>
           <Cover book={s.books[0]} />
-          <div>
-            <p class="meta">{[KINDS[s.kind], m.year, m.authors?.join(', ')].filter(Boolean).join(' · ')}</p>
-            {!!m.genres?.length && <p class="hint">{m.genres.slice(0, 5).join(', ')}</p>}
-            <button class="primary" onClick={() => go(`/lire/${next.id}`)}>
-              {prog[next.id] && !prog[next.id].done ? 'Reprendre' : 'Lire'}{s.books.length > 1 && next.number != null ? ` le n° ${next.number}` : ''}
-            </button>
+          <div class="hero-text">
+            <h1>{s.name}</h1>
+            {!!m.authors?.length && <p class="authors">{m.authors.join(', ')}</p>}
+            <p class="small">{[KINDS[s.kind], m.year, n > 1 ? `${n} tomes` : ''].filter(Boolean).join(', ')}</p>
           </div>
+          <button class="primary" onClick={() => go(`/lire/${next.id}`)}>
+            <Play />{resume ? 'Reprendre' : done === n ? 'Relire' : 'Lire'}{n > 1 && next.number != null ? ` le tome ${next.number}` : ''}
+          </button>
         </div>
-        {m.summary && <details class="summary"><summary>{m.summary}</summary></details>}
-        {m.source && m.source !== 'aucun' && <p class="hint">Informations : {m.url ? <a href={m.url} target="_blank" rel="noreferrer">{m.source}</a> : m.source}</p>}
-        <div class="buttons">
-          <button onClick={() => setEdit(edit === 'infos' ? '' : 'infos')}>Informations</button>
-          <button onClick={() => setEdit(edit === 'classement' ? '' : 'classement')}>Classement</button>
-          <button onClick={() => s.books.forEach((b) => mark(b, !allDone))}>{allDone ? 'Marquer non lu' : 'Marquer lu'}</button>
+        {!!m.genres?.length && <ul class="tags">{m.genres.slice(0, 6).map((g) => <li>{g}</li>)}</ul>}
+        {m.summary && <div class={`summary ${open ? 'open' : ''}`}><p>{m.summary}</p>{m.summary.length > 220 && <button class="link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Réduire' : 'Lire tout le résumé'}</button>}</div>}
+        <div class="actions">
+          <button onClick={() => mark(s.books, done < n)}><Check />{done === n ? 'Marquer non lu' : 'Marquer lu'}</button>
+          <button onClick={() => setEdit('infos')}><Info />Informations</button>
+          <button onClick={() => setEdit('classement')}><Pencil />Classement</button>
         </div>
-        {edit === 'infos' && <Infos s={s} close={() => setEdit('')} />}
-        {edit === 'classement' && <Sorting s={s} close={() => setEdit('')} />}
+        {n > 1 && <div class="tools"><h2>Tomes</h2><span>{done} sur {n} {done > 1 ? 'lus' : 'lu'}</span></div>}
         <div class="grid">
           {s.books.map((b) => {
             const p = prog[b.id];
             return (
-              <button class="card" key={b.id} onClick={() => go(`/lire/${b.id}`)}>
-                <Cover book={b} progress={p && !p.done ? (p.page + 1) / p.total : 0} />
-                <b>{label(b)}</b>
-                <small>{p?.done ? <><Check /> Lu</> : p ? `Page ${p.page + 1} sur ${p.total}` : `${Math.max(1, Math.round(b.size / 1e6))} Mo`}</small>
-              </button>
+              <div class="book" key={b.id}>
+                <button class="card" onClick={() => go(`/lire/${b.id}`)} {...hold(() => setMenu(b))}>
+                  <Cover book={b} done={p?.done} progress={p && !p.done ? (p.page + 1) / p.total : 0} />
+                  <b>{label(b)}</b>
+                  <small>{p?.done ? 'Lu' : p ? `Page ${p.page + 1} sur ${p.total}` : 'Non lu'}</small>
+                </button>
+                <button class="icon more" aria-label={`Actions pour ${label(b)}`} onClick={() => setMenu(b)}><More /></button>
+              </div>
             );
           })}
         </div>
+        {m.source && !['aucun', 'manuel'].includes(m.source) && <p class="hint source">Informations : {m.url ? <a href={m.url} target="_blank" rel="noreferrer">{m.source}</a> : m.source}</p>}
       </main>
+      {menu && <BookSheet book={menu} close={() => setMenu(null)} />}
+      {edit === 'infos' && <Sheet title="Informations" close={() => setEdit('')}><Infos s={s} close={() => setEdit('')} /></Sheet>}
+      {edit === 'classement' && <Sheet title="Classement" close={() => setEdit('')}><Sorting s={s} close={() => setEdit('')} /></Sheet>}
     </>
   );
 }
@@ -76,7 +89,7 @@ function Infos({ s, close }: { s: Series; close: () => void }) {
       {res && !res.found.length && <p>Aucun résultat. Essayez un autre titre, par exemple le titre original.</p>}
       <ul class="results">
         {res?.found.map((c) => (
-          <li><button onClick={() => { seriesMeta.put(s.key, toMeta(c)); close(); }}>
+          <li><button onClick={() => { seriesMeta.put(s.key, toMeta(c)); close(); toast(`Informations de ${c.source} appliquées`); }}>
             <b>{c.title}</b><small>{[c.source, c.year, c.authors?.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}</small>
           </button></li>
         ))}
@@ -101,6 +114,7 @@ function Sorting({ s, close }: { s: Series; close: () => void }) {
     const { t: _, ...cur } = seriesMeta.store.get()[s.key] ?? { t: 0 };
     if (key !== s.key && Object.keys(cur).length && !seriesMeta.store.get()[key]) seriesMeta.put(key, cur);
     close();
+    toast('Classement enregistré');
     go(`/serie/${encodeURIComponent(key)}`, true);
   };
   return (
