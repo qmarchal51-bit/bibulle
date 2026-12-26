@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
-import { cpSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 // pdf.js charge à la demande ses polices, tables de caractères et décodeurs d'images.
 function pdfAssets() {
@@ -14,9 +15,20 @@ function pdfAssets() {
   };
 }
 
+// Une version par contenu publié, pour que le service worker renouvelle son cache.
+function swVersion() {
+  return {
+    name: 'sw-version', apply: 'build' as const,
+    closeBundle() {
+      const v = createHash('sha256').update(readFileSync('dist/index.html')).digest('hex').slice(0, 10);
+      writeFileSync('dist/sw.js', readFileSync('dist/sw.js', 'utf8').replace(/__VERSION__(?=')/, v));
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [pdfAssets()],
+  plugins: [pdfAssets(), swVersion()],
   worker: { format: 'es' },
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },
   test: { include: ['tests/**/*.test.ts'] },

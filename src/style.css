@@ -104,8 +104,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; grid-t
 /* Lecteur : toujours sombre */
 .reader { --bg: #11131d; --up: #1c2030; --up2: #2b3047; --line: #343a52; --ink: #f4f5fa; --dim: #b3b9cd; --glass: #11131df0; --link: #ffc531; color: var(--ink); color-scheme: dark; position: fixed; inset: 0; background: #000; overflow: hidden; user-select: none; }
 .stage, .track, .stage .panel { position: absolute; inset: 0; } .stage { touch-action: none; overflow: hidden; } .stage .panel { right: auto; width: 100%; }
-.spread { width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; } .spread img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
-.n2 > * { width: 50% !important; } .n2 img:first-child { object-position: right; } .n2 img:last-child { object-position: left; } .n2[dir=rtl] img:first-child { object-position: left; } .n2[dir=rtl] img:last-child { object-position: right; }
+.stage img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
 .message { width: 100%; height: 100%; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; color: var(--dim); } progress { accent-color: var(--hot); width: 220px; }
 .leave { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 12px; }
 .thread { position: absolute; inset: auto 0 0; height: 3px; pointer-events: none; } .thread i { display: block; height: 100%; background: var(--hot); opacity: .75; transition: width .2s; }

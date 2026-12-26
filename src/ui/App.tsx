@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
-import { accessToken, authError, clientId, known, login, token } from '../lib/auth';
+import { accessToken, authError, clientId, known, login, renew, token } from '../lib/auth';
 import { rememberAccount, type Folder } from '../lib/drive';
-import { bookMeta, files, flushAll, loaded, pref, prefs, refresh, series, start, syncAll } from '../lib/library';
+import { bookMeta, files, flushAll, loaded, pref, prefs, refresh, saveAll, series, start, syncAll } from '../lib/library';
 import { autoFill } from '../lib/metadata';
 import { useStore } from '../lib/store';
 import { FolderPicker } from './FolderPicker';
@@ -14,6 +14,8 @@ import { SeriesPage } from './SeriesPage';
 import { Settings } from './Settings';
 import { Connect, Setup } from './Setup';
 import { toast, Toasts } from './toast';
+
+const decode = (s = '') => { try { return decodeURIComponent(s); } catch { return s; } };
 
 export function App() {
   const id = useStore(clientId);
@@ -28,12 +30,19 @@ export function App() {
 
   useEffect(() => {
     void start();
-    // Renouvellement discret si le jeton d'une heure a expiré depuis la dernière visite.
-    if (clientId.get() && known() && !accessToken() && !authError.get() && navigator.onLine) login(true);
-    const hide = () => { if (document.visibilityState === 'hidden') flushAll(); else if (accessToken()) void syncAll().catch(() => {}); };
-    document.addEventListener('visibilitychange', hide);
-    return () => document.removeEventListener('visibilitychange', hide);
+    if (!accessToken()) renew();
+    const online = () => { if (accessToken()) void syncAll().catch(() => {}); };
+    const visible = () => { if (document.visibilityState === 'hidden') void flushAll(); else online(); };
+    document.addEventListener('visibilitychange', visible);
+    addEventListener('online', online);
+    return () => { document.removeEventListener('visibilitychange', visible); removeEventListener('online', online); };
   }, []);
+
+  // Le jeton dure une heure : s'il expire en cours d'usage, on le renouvelle et on revient au même endroit.
+  useEffect(() => {
+    if (!ready || tok || !known() || document.querySelector('dialog[open]')) return;
+    void saveAll().then(() => { if (!token.get()) renew(); });
+  }, [ready, !!tok]);
 
   const folder = pref<Folder | null>('folder', null);
 
@@ -62,7 +71,7 @@ export function App() {
   if (!folder) return synced ? <FolderPicker /> : <p class="wait">Synchronisation…</p>;
 
   const [, page, arg] = path.split('/');
-  const param = decodeURIComponent(arg ?? '');
+  const param = decode(arg);
   return (
     <>
       {!tok && <button class="banner" onClick={() => login()}>Session Google expirée. <b>Se reconnecter</b></button>}

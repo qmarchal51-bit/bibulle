@@ -1,6 +1,7 @@
-import { get, set } from 'idb-keyval';
+import { clear, get, set } from 'idb-keyval';
+import { clearCovers } from './coverdb';
 import { naturally } from './natural';
-import { scan, type BookFile, type Folder } from './drive';
+import { forgetBooks, scan, type BookFile, type Folder } from './drive';
 import { keyOf, parseName } from './parse';
 import { Store } from './store';
 import { SyncDoc, type Doc } from './sync';
@@ -19,8 +20,8 @@ export interface SeriesMeta {
 export interface Prefs { value: any }
 
 export const reading = new SyncDoc<Reading>('progression.json', 4000);
-export const bookMeta = new SyncDoc<BookMeta>('livres.json', 8000);
-export const seriesMeta = new SyncDoc<SeriesMeta>('series.json', 8000);
+export const bookMeta = new SyncDoc<BookMeta>('livres.json', 20_000);
+export const seriesMeta = new SyncDoc<SeriesMeta>('series.json', 20_000);
 export const prefs = new SyncDoc<Prefs>('preferences.json', 1500);
 const docs = [prefs, reading, bookMeta, seriesMeta];
 
@@ -58,15 +59,13 @@ export function group(list: BookFile[], bm: Doc<BookMeta>, sm: Doc<SeriesMeta>):
 export const label = (b: BookItem) =>
   b.number != null ? (b.title ? `${b.number}. ${b.title}` : `Tome ${b.number}`) : b.title || b.series;
 
-let pendingGroup = false;
-function regroup() {
-  if (pendingGroup) return;
-  pendingGroup = true;
-  setTimeout(() => {
-    pendingGroup = false;
-    series.set(group(files.get() ?? [], bookMeta.store.get(), seriesMeta.store.get()));
-  }, 30);
+let pendingGroup: ReturnType<typeof setTimeout> | undefined;
+function regroupNow() {
+  clearTimeout(pendingGroup);
+  pendingGroup = undefined;
+  series.set(group(files.get() ?? [], bookMeta.store.get(), seriesMeta.store.get()));
 }
+const regroup = () => { pendingGroup ??= setTimeout(regroupNow, 50); };
 files.sub(regroup);
 bookMeta.store.sub(regroup);
 seriesMeta.store.sub(regroup);
@@ -74,23 +73,28 @@ seriesMeta.store.sub(regroup);
 export async function start() {
   await Promise.all(docs.map((d) => d.load()));
   files.set((await get('files')) ?? null);
-  await new Promise((r) => setTimeout(r, 40));
+  regroupNow();
   loaded.set(true);
 }
 
 export const syncAll = async () => { await Promise.all(docs.map((d) => d.sync())); };
-export const flushAll = () => docs.forEach((d) => d.flush());
+export const flushAll = async () => { await Promise.all(docs.map((d) => d.flush())); };
+/** Enregistre sur l'appareil sans attendre le réseau. */
+export const saveAll = async () => { await Promise.all(docs.map((d) => d.save())); };
 
-export async function refresh() {
-  const folder = pref<Folder | null>('folder', null);
-  if (!folder || scanning.get() != null) return;
+const folderId = () => pref<Folder | null>('folder', null)?.id;
+export async function refresh(): Promise<void> {
+  const id = folderId();
+  if (!id || scanning.get() != null) return;
   scanning.set(0);
   try {
-    const found = await scan(folder.id, (n) => scanning.set(n));
-    if (pref<Folder | null>('folder', null)?.id !== folder.id) return;
-    await set('files', found);
-    files.set(found);
+    const found = await scan(id, (n) => scanning.set(n));
+    if (folderId() === id) {
+      files.set(found);
+      await set('files', found);
+    }
   } finally { scanning.set(null); }
+  if (folderId() !== id) await refresh(); // dossier changé pendant la recherche
 }
 
 export async function chooseFolder(f: Folder) {
@@ -98,6 +102,9 @@ export async function chooseFolder(f: Folder) {
   files.set(null);
   await set('files', undefined);
 }
+
+/** Efface de l'appareil tout ce qui concerne le compte. */
+export async function forgetAll() { await Promise.all([clear(), clearCovers(), forgetBooks()]); }
 
 export const findBook = (id: string): { book: BookItem; series: Series } | null => {
   for (const s of series.get()) for (const b of s.books) if (b.id === id) return { book: b, series: s };

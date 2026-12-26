@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { listFolders, type Folder } from '../lib/drive';
-import { chooseFolder, pref } from '../lib/library';
+import { chooseFolder, pref, refresh } from '../lib/library';
 import { Back, FolderIcon } from './icons';
 import { go } from './router';
+import { toast } from './toast';
 
 export function FolderPicker() {
   const [trail, setTrail] = useState<Folder[]>([{ id: 'root', name: 'Mon Drive' }]);
@@ -29,7 +30,7 @@ export function FolderPicker() {
         {list?.length === 0 && <p class="hint">Pas de sous-dossier ici.</p>}
         <ul>{list?.map((f) => <li key={f.id}><button onClick={() => setTrail([...trail, f])}><FolderIcon />{f.name}</button></li>)}</ul>
       </main>
-      <footer class="action"><button class="primary" onClick={() => void chooseFolder(here).then(() => go('/', true))}>Choisir « {here.name} »</button></footer>
+      <footer class="action"><button class="primary" onClick={() => void chooseFolder(here).then(() => { go('/', true); return refresh(); }).catch((e) => toast(e.message))}>Choisir « {here.name} »</button></footer>
     </>
   );
 }

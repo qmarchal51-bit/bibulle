@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
-import { files, KINDS, pref, prefs, reading, scanning, series, started, type Kind, type Series } from '../lib/library';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { filters, setFilters, type Filters } from '../lib/filters';
+import { files, KINDS, reading, scanning, series, started, type Kind, type Series } from '../lib/library';
 import { keyOf } from '../lib/parse';
 import { useStore } from '../lib/store';
 import { Cover } from './Cover';
@@ -9,7 +10,8 @@ import { RefreshButton } from './RefreshButton';
 import { go } from './router';
 
 // Conservés entre deux passages sur la bibliothèque.
-const kept = { q: '', scroll: 0 };
+const PAGE = 60;
+const kept = { q: '', scroll: 0, limit: PAGE };
 const STATES = { '': 'Tous', nonlu: 'Non lus', encours: 'En cours', lu: 'Lus' };
 
 export function Library() {
@@ -18,14 +20,14 @@ export function Library() {
   const readings = useStore(reading.store);
   const prog = useMemo(() => started(readings), [readings]);
   const scan = useStore(scanning);
-  useStore(prefs.store);
+  const { kind: wanted, state, sort } = useStore(filters);
+  const [limit, setLimit] = useState(kept.limit);
+  const more = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState(kept.q);
   const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => all.some((s) => s.kind === k));
-  const wanted = pref<Kind | ''>('ui.kind', '');
   const kind = kinds.includes(wanted as Kind) ? wanted : '';
-  const state = pref<string>('ui.state', '');
-  const sort = pref<string>('ui.sort', 'nom');
   kept.q = q;
+  kept.limit = limit;
 
   useEffect(() => {
     scrollTo(0, kept.scroll);
@@ -52,8 +54,16 @@ export function Library() {
     }
     return r;
   }, [all, q, kind, state, sort, prog]);
-  const setPref = (k: string, v: string) => prefs.put(k, { value: v });
-  const reset = () => { setQ(''); setPref('ui.kind', ''); setPref('ui.state', ''); };
+  const narrow = (p: Partial<Filters>) => { setLimit(PAGE); setFilters(p); };
+  const reset = () => { setQ(''); narrow({ kind: '', state: '' }); };
+
+  // Grande bibliothèque : les vignettes s'ajoutent au fil du défilement.
+  useEffect(() => {
+    if (shown.length <= limit) return;
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) setLimit((n) => n + PAGE); }, { rootMargin: '1200px' });
+    io.observe(more.current!);
+    return () => io.disconnect();
+  }, [shown.length, limit]);
 
   return (
     <>
@@ -65,19 +75,19 @@ export function Library() {
       <main class="library">
         {kinds.length > 1 && (
           <div class="chips" role="group" aria-label="Type">
-            {(['', ...kinds] as const).map((k) => <button key={k} aria-pressed={kind === k} onClick={() => setPref('ui.kind', k)}>{k ? KINDS[k] : 'Tout'}</button>)}
+            {(['', ...kinds] as const).map((k) => <button key={k} aria-pressed={kind === k} onClick={() => narrow({ kind: k })}>{k ? KINDS[k] : 'Tout'}</button>)}
           </div>
         )}
         {all.length > 0 && (
           <div class="tools">
             <span>{shown.length} {shown.length > 1 ? 'titres' : 'titre'}</span>
-            <select aria-label="État de lecture" value={state} onChange={(e) => setPref('ui.state', e.currentTarget.value)}>{Object.entries(STATES).map(([k, v]) => <option value={k}>{v}</option>)}</select>
-            <select aria-label="Tri" value={sort} onChange={(e) => setPref('ui.sort', e.currentTarget.value)}><option value="nom">De A à Z</option><option value="ajout">Récents</option></select>
+            <select aria-label="État de lecture" value={state} onChange={(e) => narrow({ state: e.currentTarget.value })}>{Object.entries(STATES).map(([k, v]) => <option value={k}>{v}</option>)}</select>
+            <select aria-label="Tri" value={sort} onChange={(e) => narrow({ sort: e.currentTarget.value })}><option value="nom">De A à Z</option><option value="ajout">Récents</option></select>
           </div>
         )}
         <div class="grid">
           {!list && <Skeletons n={12} />}
-          {shown.map((s) => {
+          {shown.slice(0, limit).map((s) => {
             const done = doneOf(s);
             const n = s.books.length;
             const only = n === 1 ? prog[s.books[0].id] : undefined;
@@ -89,6 +99,7 @@ export function Library() {
             );
           })}
         </div>
+        <div ref={more} />
         {list?.length === 0 && scan == null && <Empty />}
         {all.length > 0 && !shown.length && <div class="empty"><h2>Aucun titre ne correspond</h2><p>Essayez un autre mot ou retirez les filtres.</p><button class="primary" onClick={reset}>Tout afficher</button></div>}
       </main>

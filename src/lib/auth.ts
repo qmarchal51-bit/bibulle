@@ -68,4 +68,14 @@ export function handleRedirect(): void {
   token.set(t);
 }
 
-export function logout() { localStorage.removeItem(K.email); dropToken(); }
+const RETRY = 'dernierRenouvellement';
+/** Renouvelle la session sans rien demander ; au plus une fois toutes les 5 minutes, pour ne jamais boucler. */
+export function renew(): boolean {
+  if (!clientId.get() || !known() || authError.get() || !navigator.onLine) return false;
+  if (Date.now() - Number(sessionStorage.getItem(RETRY) ?? 0) < 5 * 60_000) return false;
+  sessionStorage.setItem(RETRY, String(Date.now()));
+  login(true);
+  return true;
+}
+
+export function logout() { localStorage.removeItem(K.email); localStorage.removeItem(K.tok); }

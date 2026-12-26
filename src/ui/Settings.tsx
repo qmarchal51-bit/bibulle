@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { logout, redirectUri } from '../lib/auth';
 import type { Folder } from '../lib/drive';
-import { files, pref, prefs, syncAll } from '../lib/library';
+import { files, forgetAll, pref, prefs, syncAll } from '../lib/library';
 import { autoFill, autoState } from '../lib/metadata';
 import { useStore } from '../lib/store';
 import { syncState } from '../lib/sync';
@@ -29,6 +29,14 @@ export function Settings() {
   const n = useStore(files)?.length ?? 0;
   const on = pref('autoMeta', true);
   const [err, setErr] = useState('');
+  const leave = async () => {
+    try { await syncAll(); } catch {
+      if (!confirm('Vos dernières modifications n’ont pas pu être envoyées dans Drive et seront perdues. Se déconnecter quand même ?')) return;
+    }
+    await forgetAll();
+    logout();
+    location.replace('./');
+  };
   return (
     <>
       <header class="top"><h1>Réglages</h1></header>
@@ -53,12 +61,12 @@ export function Settings() {
         <section>
           <h2>Informations sur les séries</h2>
           <label class="check"><input type="checkbox" checked={on} onChange={(e) => { prefs.put('autoMeta', { value: e.currentTarget.checked }); void autoFill(); }} />Compléter automatiquement</label>
-          <p class="hint">Les titres de vos séries sont envoyés à AniList, Google Books et ComicVine pour la recherche. {auto && `En cours : ${auto}.`}</p>
+          <p class="hint">Les titres de vos séries sont envoyés à AniList, Google Books, Open Library et, avec une clé, ComicVine. {auto && `En cours : ${auto}.`}</p>
           <Key k="comicVineKey" name="Clé ComicVine (comics)" help={<>Gratuite sur <a href="https://comicvine.gamespot.com/api/" target="_blank" rel="noreferrer">comicvine.gamespot.com/api</a>.</>} />
           <Key k="googleBooksKey" name="Clé Google Books" help={`Facultative, utile si Google Books répond « Trop de requêtes ». À limiter à l’API Books et au site ${redirectUri()}.`} />
         </section>
         <section><h2>Aide</h2><button onClick={() => { localStorage.removeItem('aideVue'); toast('L’aide aux gestes s’affichera au prochain livre'); }}>Revoir les gestes de lecture</button></section>
-        <section><h2>Compte</h2><button onClick={() => { logout(); go('/', true); }}>Se déconnecter</button></section>
+        <section><h2>Compte</h2><p class="hint">La déconnexion efface les données de cet appareil. Votre progression reste dans votre Drive.</p><button onClick={leave}>Se déconnecter</button></section>
       </main>
     </>
   );

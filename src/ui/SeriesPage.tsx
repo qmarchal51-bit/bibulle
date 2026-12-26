@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { bookMeta, KINDS, label, reading, series, seriesMeta, started, type BookItem, type Kind, type Series } from '../lib/library';
 import { search, toMeta, type Candidate } from '../lib/metadata';
 import { keyOf } from '../lib/parse';
@@ -11,9 +11,15 @@ import { back, go } from './router';
 import { Sheet } from './Sheet';
 import { toast } from './toast';
 
+// Une série peut changer de nom pendant la lecture (ComicInfo) : on la retrouve par son premier livre.
+const firstBook = new Map<string, string>();
+
 export function SeriesPage({ id }: { id: string }) {
-  const s = useStore(series).find((x) => x.key === id);
-  const prog = started(useStore(reading.store));
+  const all = useStore(series);
+  const s = all.find((x) => x.key === id) ?? all.find((x) => x.books.some((b) => b.id === firstBook.get(id)));
+  if (s) firstBook.set(id, s.books[0].id);
+  const readings = useStore(reading.store);
+  const prog = useMemo(() => started(readings), [readings]);
   const [edit, setEdit] = useState<'' | 'infos' | 'classement'>('');
   const [menu, setMenu] = useState<BookItem | null>(null);
   const [open, setOpen] = useState(false);
@@ -77,7 +83,7 @@ function Infos({ s, close }: { s: Series; close: () => void }) {
   const [res, setRes] = useState<{ found: Candidate[]; errors: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (e: Event) => { e.preventDefault(); setBusy(true); setRes(await search(q, s.kind)); setBusy(false); };
-  const patch = (p: Partial<Series['meta']>) => { const { t: _, ...cur } = seriesMeta.store.get()[s.key] ?? { t: 0 }; seriesMeta.put(s.key, { ...cur, source: s.meta.source ?? 'manuel', ...p }); };
+  const patch = (p: Partial<Series['meta']>) => { const { t: _, ...cur } = seriesMeta.store.get()[s.key] ?? { t: 0 }; seriesMeta.put(s.key, { ...cur, ...p }); };
   return (
     <section class="panel">
       <div class="fields">
@@ -89,7 +95,7 @@ function Infos({ s, close }: { s: Series; close: () => void }) {
       {res && !res.found.length && <p>Aucun résultat. Essayez un autre titre, par exemple le titre original.</p>}
       <ul class="results">
         {res?.found.map((c) => (
-          <li><button onClick={() => { seriesMeta.put(s.key, toMeta(c)); close(); toast(`Informations de ${c.source} appliquées`); }}>
+          <li><button onClick={() => { seriesMeta.put(s.key, { ...toMeta(c), rtl: c.rtl ?? s.meta.rtl }); close(); toast(`Informations de ${c.source} appliquées`); }}>
             <b>{c.title}</b><small>{[c.source, c.year, c.authors?.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}</small>
           </button></li>
         ))}

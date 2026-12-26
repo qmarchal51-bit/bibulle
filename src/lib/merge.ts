@@ -11,3 +11,5 @@ export function merge<T>(a: Doc<T>, b: Doc<T>): { doc: Doc<T>; aStale: boolean; 
   return { doc, aStale, bStale };
 }
 
+/** Date d'une modification, toujours postérieure à la précédente même si l'horloge d'un appareil avance. */
+export const stamp = (previous = 0, now = Date.now()) => Math.max(now, previous + 1);

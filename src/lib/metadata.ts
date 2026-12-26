@@ -97,24 +97,25 @@ export function pickSure(name: string, list: Candidate[]): Candidate | undefined
 
 export const autoState = new Store<string>('');
 let running = false;
+const tried = new Set<string>();
+const off = new Map<string, number>(); // sources en panne, avec l'heure du prochain essai
+const isOff = (id: string) => (off.get(id) ?? 0) > Date.now();
 /** Complète en arrière-plan les séries sans informations, une par une. */
 export async function autoFill() {
   if (running) return;
   running = true;
-  const off = new Set<string>(); // sources en panne pour cette session
-  const tried = new Set<string>();
   try {
     for (;;) {
       if (!pref('autoMeta', true) || !navigator.onLine) break;
-      const s: Series | undefined = series.get().find((x) => !x.meta.source && !tried.has(x.key) && sourcesFor(x.kind, false).some((f) => !off.has(f.id)));
+      const s: Series | undefined = series.get().find((x) => !x.meta.source && !tried.has(x.key) && sourcesFor(x.kind, false).some((f) => !isOff(f.id)));
       if (!s) break;
       tried.add(s.key);
       autoState.set(s.name);
       let sure: Candidate | undefined;
       let complete = true;
       for (const src of sourcesFor(s.kind, false)) {
-        if (off.has(src.id)) { complete = false; continue; }
-        try { sure = pickSure(s.name, await src.run(s.name)); } catch { off.add(src.id); complete = false; }
+        if (isOff(src.id)) { complete = false; continue; }
+        try { sure = pickSure(s.name, await src.run(s.name)); } catch { off.set(src.id, Date.now() + 15 * 60_000); complete = false; }
         if (sure) break;
       }
       const now = seriesMeta.store.get()[s.key];

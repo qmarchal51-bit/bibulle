@@ -1,11 +1,14 @@
 // Met en cache uniquement l'interface (même origine). Les livres passent par Google Drive.
-const CACHE = 'interface-v1';
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+// __VERSION__ est remplacé à la compilation : chaque version a son cache, les anciens sont supprimés.
+const CACHE = 'interface-__VERSION__';
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k.startsWith('interface-') && k !== CACHE) await caches.delete(k);
+  await self.clients.claim();
+})()));
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  const hashed = url.pathname.includes('/assets/');
+  const hashed = /\/(assets|pdfjs)\//.test(url.pathname);
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const key = e.request.mode === 'navigate' ? new Request(url.origin + url.pathname) : e.request;

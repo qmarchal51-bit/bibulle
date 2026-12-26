@@ -1,12 +1,10 @@
-import { createStore, get, set } from 'idb-keyval';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { token } from './auth';
-import { firstPage } from './book';
 import { toImage } from './canvas';
 import { applyComicInfo } from './comicinfo';
-import type { BookFile } from './drive';
+import { readCover, writeCover } from './coverdb';
+import { Offline, type BookFile } from './drive';
 
-const db = createStore('bibulle-couvertures', 'covers');
 const urls = new Map<string, string>();
 const listeners = new Map<string, Set<(u: string) => void>>();
 const failed = new Set<string>();
@@ -26,18 +24,20 @@ async function shrink(blob: Blob): Promise<Blob> {
   // Une planche double en guise de couverture : on garde la moitié droite (la une).
   const wide = img.width > img.height * 1.2;
   const sw = wide ? img.width / 2 : img.width;
-  const h = Math.min(img.height, 480);
+  // Une bande verticale (webtoon) : on n'en garde que le haut.
+  const sh = Math.min(img.height, sw * 1.6);
+  const h = Math.round(Math.min(sh, 480));
   const c = document.createElement('canvas');
   c.height = h;
-  c.width = Math.round((sw * h) / img.height);
-  c.getContext('2d')!.drawImage(img, img.width - sw, 0, sw, img.height, 0, 0, c.width, h);
+  c.width = Math.round((sw * h) / sh);
+  c.getContext('2d')!.drawImage(img, img.width - sw, 0, sw, sh, 0, 0, c.width, h);
   img.close();
   return toImage(c, 'image/webp', 0.82);
 }
 
 export async function saveCover(id: string, page: Blob) {
   const small = await shrink(page);
-  await set(id, small, db);
+  await writeCover(id, small);
   failed.delete(id);
   publish(id, small);
 }
@@ -50,11 +50,12 @@ async function pump() {
   const { f } = job;
   busy.add(f.id);
   try {
+    const { firstPage } = await import('./book');
     const { blob, comicInfo } = await firstPage(f);
     if (comicInfo) applyComicInfo(f.id, comicInfo);
     if (!blob) throw new Error('vide');
     await saveCover(f.id, blob);
-  } catch (e) { if (token.get()) { failed.add(f.id); console.warn('Couverture indisponible :', f.name, e); } } finally {
+  } catch (e) { if (token.get() && !(e instanceof Offline)) { failed.add(f.id); console.warn('Couverture indisponible :', f.name, e); } } finally {
     busy.delete(f.id);
     void pump();
   }
@@ -71,7 +72,7 @@ export function useCover(f: BookFile) {
     let visible = false;
     const ask = async () => {
       if (urls.has(f.id)) return;
-      const saved = await get<Blob>(f.id, db);
+      const saved = await readCover(f.id);
       if (urls.has(f.id)) return;
       if (saved) return publish(f.id, saved);
       queue.push({ f, wanted: () => visible });

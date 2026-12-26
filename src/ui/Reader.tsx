@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { token } from '../lib/auth';
-import { openBook, type Book } from '../lib/book';
+import type { Book } from '../lib/book';
 import { applyComicInfo } from '../lib/comicinfo';
 import { saveCover } from '../lib/covers';
-import { findBook, label, loaded, pref, prefs, reading, series, seriesMeta } from '../lib/library';
+import { findBook, label, loaded, reading, series, seriesMeta } from '../lib/library';
 import { useStore } from '../lib/store';
 import { Cover } from './Cover';
-import { Back, Double, Full, Play, Single, ToLeft, ToRight } from './icons';
-import { back, go } from './router';
+import { Back, Full, Play, ToLeft, ToRight } from './icons';
+import { back, go, route } from './router';
 
 interface Page { url?: string; w: number; h: number; err?: string }
 const PRELOAD = 3;
@@ -24,7 +24,7 @@ function usePages(book: Book | null, at: number, id: string) {
   const pump = useCallback(async () => {
     if (!book || !alive.current || loading.current.size >= 2) return;
     const c = around.current;
-    const order = [c, c + 1, c + 2, c - 1, c - 2, c + 3, c + 4];
+    const order = [c, c + 1, c - 1, c + 2, c + 3];
     const i = order.find((k) => k >= 0 && k < book.count && !pages.current.has(k) && !loading.current.has(k));
     if (i == null) return;
     loading.current.add(i);
@@ -42,7 +42,7 @@ function usePages(book: Book | null, at: number, id: string) {
     loading.current.delete(i);
     if (!alive.current) { if (p.url) URL.revokeObjectURL(p.url); return; }
     pages.current.set(i, p);
-    for (const [k, v] of pages.current) if (Math.abs(k - around.current) > PRELOAD + 3) { if (v.url) URL.revokeObjectURL(v.url); pages.current.delete(k); }
+    for (const [k, v] of pages.current) if (Math.abs(k - around.current) > PRELOAD + 2) { if (v.url) URL.revokeObjectURL(v.url); pages.current.delete(k); }
     tick((n) => n + 1);
     void pump();
   }, [book]);
@@ -54,7 +54,7 @@ function usePages(book: Book | null, at: number, id: string) {
 }
 
 export function Reader({ id }: { id: string }) {
-  useStore(series); useStore(prefs.store);
+  useStore(series);
   const ready = useStore(loaded);
   const found = findBook(id);
   const [book, setBook] = useState<Book | null>(null);
@@ -67,7 +67,6 @@ export function Reader({ id }: { id: string }) {
   const [end, setEnd] = useState(false);
   const [slide, setSlide] = useState<number | null>(null);
   const [help, setHelp] = useState(() => !localStorage.getItem('aideVue'));
-  const [land, setLand] = useState(innerWidth > innerHeight);
   const { pages, retry } = usePages(book, at, id);
 
   useEffect(() => {
@@ -76,7 +75,7 @@ export function Reader({ id }: { id: string }) {
     const abort = new AbortController();
     let opened: Book | null = null;
     setError('');
-    openBook(found.book, setRatio, abort.signal).then((b) => {
+    import('../lib/book').then(({ openBook }) => openBook(found.book, (r) => setRatio(Math.floor(r * 100) / 100), abort.signal)).then((b) => {
       if (abort.signal.aborted) return b.close();
       opened = b;
       setAt((a) => Math.min(a, b.count - 1));
@@ -90,41 +89,33 @@ export function Reader({ id }: { id: string }) {
   useEffect(() => () => bookRef.current?.close(), []);
 
   useEffect(() => {
-    const f = () => setLand(innerWidth > innerHeight);
-    addEventListener('resize', f);
     let lock: WakeLockSentinel | undefined;
-    const wake = () => { if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then((l) => { lock = l; }, () => {}); };
+    let left = false;
+    const wake = () => { if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then((l) => { if (left) void l.release(); else lock = l; }, () => {}); };
     wake();
     document.addEventListener('visibilitychange', wake);
     return () => {
-      removeEventListener('resize', f);
+      left = true;
       document.removeEventListener('visibilitychange', wake);
       void lock?.release();
-      if (document.fullscreenElement) void document.exitFullscreen();
-      reading.flush();
+      // Passer au tome suivant ne quitte pas le plein écran.
+      if (document.fullscreenElement && !route.get().startsWith('/lire/')) void document.exitFullscreen();
+      void reading.flush();
     };
   }, []);
 
   const rtl = !!found?.series.meta.rtl;
-  const two = land && pref('double', true);
   const count = book?.count ?? 0;
-  const wide = (i: number) => { const p = pages.get(i); return !!p && p.w > p.h * 1.1; };
-  // La couverture et les planches déjà doubles s'affichent seules.
-  const spread = (i: number): number[] => (two && i > 0 && i + 1 < count && !wide(i) && !wide(i + 1) ? [i, i + 1] : [i]);
-  const prevStart = (i: number) => (two && i - 2 > 0 && !wide(i - 1) && !wide(i - 2) ? i - 2 : i - 1);
-  const cur = count ? spread(at) : [];
-  const next = cur.length ? cur[cur.length - 1] + 1 : count;
   const nextBook = found && found.series.books[found.series.books.findIndex((b) => b.id === id) + 1];
 
-  const forward = () => { if (next < count) setAt(next); else setEnd(true); };
-  const backward = () => { if (end) setEnd(false); else if (at > 0) setAt(Math.max(0, prevStart(at))); };
+  const forward = () => { if (end) return; if (at + 1 < count) setAt(at + 1); else setEnd(true); };
+  const backward = () => { if (end) setEnd(false); else if (at > 0) setAt(at - 1); };
 
-  const last = cur[cur.length - 1];
   const saved = useRef('');
   useEffect(() => {
     if (!book) return;
     const old = reading.store.get()[id];
-    const done = last === count - 1;
+    const done = at === count - 1;
     const sig = `${at}/${done}`;
     if (sig === saved.current) return;
     const first = !saved.current;
@@ -132,7 +123,7 @@ export function Reader({ id }: { id: string }) {
     // Ouvrir un livre sans tourner de page ne doit ni écraser une position ni remettre « non lu ».
     if (first && old?.total) return;
     reading.put(id, { page: at, total: count, done });
-  }, [book, at, last]);
+  }, [book, at]);
 
   // Toujours les actions du dernier rendu, sinon une touche rapide serait perdue.
   const keys = useRef({ forward, backward, rtl });
@@ -157,24 +148,19 @@ export function Reader({ id }: { id: string }) {
       <button class="icon round leave" aria-label="Fermer" onClick={() => back()}><Back /></button></main>
   );
 
-  const draw = (s: number[]) => (
-    <div class={`spread n${s.length}`} dir={rtl ? 'rtl' : 'ltr'}>
-      {s.map((i) => {
-        const p = pages.get(i);
-        return p?.url ? <img key={i} src={p.url} alt={`Page ${i + 1}`} draggable={false} /> : <div key={i} class="message">{p?.err ? <><p>{p.err}</p><button data-tap onClick={retry}>Réessayer</button></> : <p>Page {i + 1}…</p>}</div>;
-      })}
-    </div>
-  );
-  const before = at > 0 ? spread(Math.max(0, prevStart(at))) : null;
-  const after = next < count ? spread(next) : null;
-  const toggleRtl = () => { const { t: _, ...m } = seriesMeta.store.get()[found.series.key] ?? { t: 0 }; seriesMeta.put(found.series.key, { ...m, source: m.source ?? 'manuel', rtl: !rtl }); };
+  const draw = (i: number) => {
+    const p = pages.get(i);
+    if (p?.url) return <img src={p.url} alt={`Page ${i + 1}`} draggable={false} />;
+    return <div class="message">{p?.err ? <><p>{p.err}</p><button data-tap onClick={retry}>Réessayer</button></> : <p>Page {i + 1}…</p>}</div>;
+  };
+  const toggleRtl = () => { const { t: _, ...m } = seriesMeta.store.get()[found.series.key] ?? { t: 0 }; seriesMeta.put(found.series.key, { ...m, rtl: !rtl }); };
   const full = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); };
 
   return (
     <main class="reader">
-      <Stage at={at} rtl={rtl} before={before && draw(before)} current={draw(cur)} after={after && draw(after)}
-        beforeKey={before?.[0]} afterKey={after?.[0]} onForward={forward} onBackward={backward} onMenu={() => setUi(!ui)} />
-      {!ui && !end && <div class="thread" dir={rtl ? 'rtl' : 'ltr'} aria-hidden="true"><i style={{ width: `${((last + 1) / count) * 100}%` }} /></div>}
+      <Stage at={at} rtl={rtl} before={at > 0 && draw(at - 1)} current={draw(at)} after={at + 1 < count && draw(at + 1)}
+        onForward={forward} onBackward={backward} onMenu={() => setUi((v) => !v)} />
+      {!ui && !end && <div class="thread" dir={rtl ? 'rtl' : 'ltr'} aria-hidden="true"><i style={{ width: `${((at + 1) / count) * 100}%` }} /></div>}
       {ui && (
         <>
           <header class="bar over">
@@ -183,14 +169,12 @@ export function Reader({ id }: { id: string }) {
             <button class="icon" aria-label="Plein écran" onClick={full}><Full /></button>
           </header>
           <footer class="controls">
-            <output class={slide != null ? 'big' : ''}>{slide != null ? `Page ${slide + 1}` : `${cur.length > 1 ? 'Pages' : 'Page'} ${cur.map((i) => i + 1).join(' et ')} sur ${count}`}</output>
+            <output class={slide != null ? 'big' : ''}>{slide != null ? `Page ${slide + 1}` : `Page ${at + 1} sur ${count}`}</output>
             <input type="range" aria-label="Page" min={0} max={count - 1} value={slide ?? at} dir={rtl ? 'rtl' : 'ltr'} style={{ '--p': `${((slide ?? at) / Math.max(1, count - 1)) * 100}%`, '--to': rtl ? 'left' : 'right' }}
               onInput={(e) => setSlide(Number(e.currentTarget.value))} onChange={(e) => { setSlide(null); setEnd(false); setAt(Number(e.currentTarget.value)); }} />
             <div class="buttons">
               <button onClick={toggleRtl}>{rtl ? <ToLeft /> : <ToRight />}{rtl ? 'Sens manga' : 'Sens BD'}</button>
-              <button aria-pressed={pref('double', true)} onClick={() => prefs.put('double', { value: !pref('double', true) })}>{pref('double', true) ? <Double /> : <Single />}{pref('double', true) ? 'Double page' : 'Page simple'}</button>
             </div>
-            {pref('double', true) && !land && <p class="small">La double page s’affiche en tournant l’appareil.</p>}
           </footer>
         </>
       )}
@@ -221,7 +205,7 @@ const Message = ({ text, action, run }: { text: string; action: string; run: () 
 );
 
 interface StageProps {
-  at: number; rtl: boolean; before: any; current: any; after: any; beforeKey?: number; afterKey?: number;
+  at: number; rtl: boolean; before: any; current: any; after: any;
   onForward(): void; onBackward(): void; onMenu(): void;
 }
 
@@ -247,6 +231,7 @@ function Stage(p: StageProps) {
     let lastTap = { t: 0, x: 0, y: 0 };
     let menu: ReturnType<typeof setTimeout> | undefined;
     let turning: ReturnType<typeof setTimeout> | undefined;
+    let finish = () => {};
 
     const panel = () => tr.querySelector<HTMLElement>('.now')!;
     const zoom = () => {
@@ -278,14 +263,15 @@ function Stage(p: StageProps) {
       const act = () => (fwd ? live.current.onForward() : live.current.onBackward());
       if (!has) { slide(0, true); act(); return; }
       slide((fwd !== live.current.rtl ? -1 : 1) * el.clientWidth, true);
-      turning = setTimeout(() => { turning = undefined; act(); }, 180);
+      finish = () => { clearTimeout(turning); turning = undefined; act(); };
+      turning = setTimeout(() => finish(), 180);
     };
     const two = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
     let mid = { x: 0, y: 0 };
 
     const down = (e: PointerEvent) => {
       if ((e.target as Element).closest('[data-tap]')) return;
-      if (turning) return;
+      if (turning) finish(); // toucher pendant l'animation la termine aussitôt
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { el.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
       if (pts.size === 1) { start = { x: e.clientX, y: e.clientY, t: e.timeStamp }; moved = false; drag = 0; }
@@ -342,9 +328,9 @@ function Stage(p: StageProps) {
   return (
     <div class="stage" ref={stage}>
       <div class="track" ref={track}>
-        {p.before && <div class="panel" key={`p${p.beforeKey}`} style={{ left: prev }}>{p.before}</div>}
-        <div class="panel now" key={`p${p.at}`} style={{ left: 0 }}>{p.current}</div>
-        {p.after && <div class="panel" key={`p${p.afterKey}`} style={{ left: next }}>{p.after}</div>}
+        {p.before && <div class="panel" key={p.at - 1} style={{ left: prev }}>{p.before}</div>}
+        <div class="panel now" key={p.at} style={{ left: 0 }}>{p.current}</div>
+        {p.after && <div class="panel" key={p.at + 1} style={{ left: next }}>{p.after}</div>}
       </div>
     </div>
   );

@@ -8,7 +8,7 @@ const BARE = /^(.*?[\p{L}\d!?.])\s*[-–—]?\s+(\d{1,3}(?:\.\d+)?)(?:\s+(?:of|s
 
 const trim = (s: string) => s.replace(/\s+/g, ' ').replace(/^[\s\-–—_,.:]+|[\s\-–—_,:]+$/g, '').trim();
 
-export function parseName(file: string): Parsed {
+function analyse(file: string): Parsed {
   const ext = file.match(/\.(cbz|cbr|pdf)$/i)?.[1].toLowerCase() ?? '';
   let s = file.replace(/\.(cbz|cbr|pdf)$/i, '').replace(/_/g, ' ');
   if (!/\s/.test(s)) s = s.replace(/\.(?!\d(?!\d))/g, ' ');
@@ -37,8 +37,20 @@ export function parseName(file: string): Parsed {
   return { series: clean(s) || trim(s) || file, number: null, title: '', year };
 }
 
-/** Clé de regroupement : ignore casse, accents, ponctuation et article initial. */
-export function keyOf(s: string): string {
+function normalize(s: string): string {
   const n = s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/^(les?|la|l['’]|the)(?:\s+|(?<=['’]))/, '');
   return n.replace(/[^\p{L}\p{N}]+/gu, '') || s;
 }
+
+/** Conserve les résultats : la bibliothèque est reclassée souvent, avec les mêmes noms. */
+function memo<T>(f: (s: string) => T): (s: string) => T {
+  const seen = new Map<string, T>();
+  return (s) => {
+    let r = seen.get(s);
+    if (r === undefined) { if (seen.size > 20_000) seen.clear(); seen.set(s, (r = f(s))); }
+    return r;
+  };
+}
+export const parseName = memo(analyse);
+/** Clé de regroupement : ignore casse, accents, ponctuation et article initial. */
+export const keyOf = memo(normalize);
